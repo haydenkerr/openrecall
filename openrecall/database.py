@@ -92,6 +92,71 @@ def get_timestamps() -> List[int]:
     return timestamps
 
 
+def get_entries_meta_between(start: int, end: int) -> List[Tuple[int, str, str]]:
+    """
+    Retrieves (timestamp, app, title) for entries with start <= timestamp < end,
+    ordered descending (newest first).
+    """
+    rows: List[Tuple[int, str, str]] = []
+    try:
+        with sqlite3.connect(db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT timestamp, app, title FROM entries "
+                "WHERE timestamp >= ? AND timestamp < ? ORDER BY timestamp DESC",
+                (start, end),
+            )
+            rows = [(r[0], r[1] or "", r[2] or "") for r in cursor.fetchall()]
+    except sqlite3.Error as e:
+        print(f"Database error while fetching entries by range: {e}")
+    return rows
+
+
+def get_day_counts() -> List[Tuple[str, int]]:
+    """
+    Returns (YYYY-MM-DD, count) per local calendar day, newest day first.
+    """
+    rows: List[Tuple[str, int]] = []
+    try:
+        with sqlite3.connect(db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT date(timestamp, 'unixepoch', 'localtime') AS day, COUNT(*) "
+                "FROM entries GROUP BY day ORDER BY day DESC"
+            )
+            rows = [(r[0], r[1]) for r in cursor.fetchall()]
+    except sqlite3.Error as e:
+        print(f"Database error while fetching day counts: {e}")
+    return rows
+
+
+def delete_entries_between(start: int, end: int) -> List[int]:
+    """
+    Deletes entries with start <= timestamp < end.
+
+    Returns:
+        List[int]: The timestamps of the deleted entries (so their images can be removed).
+    """
+    deleted: List[int] = []
+    try:
+        with sqlite3.connect(db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT timestamp FROM entries WHERE timestamp >= ? AND timestamp < ?",
+                (start, end),
+            )
+            deleted = [r[0] for r in cursor.fetchall()]
+            cursor.execute(
+                "DELETE FROM entries WHERE timestamp >= ? AND timestamp < ?",
+                (start, end),
+            )
+            conn.commit()
+    except sqlite3.Error as e:
+        print(f"Database error during deletion: {e}")
+        return []
+    return deleted
+
+
 def insert_entry(
     text: str, timestamp: int, embedding: np.ndarray, app: str, title: str
 ) -> Optional[int]:
